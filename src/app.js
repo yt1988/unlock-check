@@ -75,8 +75,16 @@
   }
 
   // Mango TV's request token, as its own player makes it (yt-dlp, MGTVIE): the reversed URL-safe Base64 of a device
-  // id, a client and the time
-  const tk2 = () => btoa(`did=${crypto.randomUUID()}|pno=1030|ver=0.3.0301|clit=${Math.floor(Date.now() / 1000)}`)
+  // id, a client and the time. Chrome before 92, Safari before 15.4 and Firefox before 95 have no crypto.randomUUID
+  // (old-browser visitors reported it on the Mango TV check, #206 item 1): make the same v4 UUID with getRandomValues.
+  const uuid = () => {
+    if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  };
+  const tk2 = () => btoa(`did=${uuid()}|pno=1030|ver=0.3.0301|clit=${Math.floor(Date.now() / 1000)}`)
     .replace(/\+/g, "-").replace(/\//g, "_").split("").reverse().join("");
   // An answer only given as a script (JSONP): run in /assets/jsonp.html, in a sandboxed frame with no origin of its own (no
   // access to this page or this site) whose policy lets only those services' scripts run. It posts back the

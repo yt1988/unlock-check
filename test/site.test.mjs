@@ -88,6 +88,17 @@ test("without Intl.RelativeTimeFormat the page still says when, in each language
   }
 });
 
+test("Mango TV's token works without crypto.randomUUID (#206)", async () => {
+  // Chrome before 92 and Safari before 15.4 lack crypto.randomUUID; the 7-day error rows were old-browser visitors, and
+  // the Mango TV check rejected on every one. The shipped bundle may call randomUUID only behind the typeof guard and
+  // must build the same v4 UUID from getRandomValues when it is absent.
+  const html = await page("");
+  const app = await readFile(new URL("../public/assets/" + /app\.[0-9a-f]+\.js/.exec(html)[0], import.meta.url), "utf8");
+  assert.equal((app.match(/crypto\.randomUUID\b/g) || []).length, 2, "guard + call once");
+  assert.ok(/typeof crypto\.randomUUID\s*={2,3}\s*"function"/.test(app), "randomUUID only where the browser has it");
+  assert.ok(/crypto\.getRandomValues\(new Uint8Array\(16\)\)/.test(app), "UUID v4 built with getRandomValues");
+});
+
 test("pages: charset first, standard lang, no inline styles, every service listed, small", async () => {
   for (const [l, slug] of LANGS) for (const p of pageIds()) {
     const f = at(slug, subOf(p)), h = await page(f);

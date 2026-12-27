@@ -190,6 +190,14 @@ additions go at the end of each section.
   (same ruling as the AS pages' descriptions, 2026-11-30). Measured after the build: zh-CN 75–92, zh-TW 75–93, ja 81–119,
   ko 92–129, en 150–183; every flagged page is 75–84 and `status/` and `ai/` are written on their own, not from a service
   template.
+- **Mango TV's token does not need `crypto.randomUUID`.** (2026-12-27, #206 item 1) `tk2()` built Mango TV's device
+  id with `crypto.randomUUID()`, which Chrome before 92, Safari before 15.4 and Firefox before 95 lack. The 7-day error
+  table's four `current` rows were all old browsers or WebViews (Chrome 77–91, iOS 14.6 CriOS 86, Safari 15.3, all on
+  `/zh-cn/`; the same rows appear in earlier weeks), so it was a real boundary rather than only a log line: the Mango TV
+  check rejected on every such visit. When `crypto.randomUUID` is missing the id is now a v4 UUID made with
+  `crypto.getRandomValues`, which those browsers have (and the page already uses for the DNS token); the other call
+  site is unchanged. Tested with the built bundle's guard and fallback and in Chromium with `crypto.randomUUID` deleted
+  (the Mango TV check builds its token with no page error).
 
 ## Embedded in the checkup
 
