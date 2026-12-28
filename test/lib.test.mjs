@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { READERS, judge, offered, guessCountry, exitsByCountry, splitHint, encodeShare, parseShare, maskIp, parseTrace, regionName, flagCode, timeAgo, dnsNote, scoreCard, routeAdvice, packRun, diffRuns } from "../src/lib.mjs";
+import { READERS, judge, offered, guessCountry, exitsByCountry, splitHint, encodeShare, parseShare, maskIp, parseTrace, regionName, flagCode, timeAgo, dnsNote, scoreCard, routeAdvice, packRun, diffRuns, fromEntries } from "../src/lib.mjs";
 import { readAnchors } from "../src/egress.js";
 
 test("readAnchors is empty without the meta (the self-hosted fallback)", () => {
@@ -119,6 +119,7 @@ test("small helpers", () => {
   assert.equal(maskIp("203.0.113.9"), "203.0.•.•");
   assert.equal(maskIp("2001:db8::1"), "2001:db8:•");
   assert.equal(parseTrace("a=1\nb=x=y").b, "x=y");
+  assert.deepEqual(fromEntries([["a", 1], ["b", 2]]), { a: 1, b: 2 });
 });
 
 test("Taiwan: its own name in every language and the cn flag (1ms-shell tool contract §5); others the system's", () => {

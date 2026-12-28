@@ -8,20 +8,21 @@
   const L = window.LUNLOCK || {}, LANG = D.lang;              // strings: /assets/l.<lang>.<hash>.js, loaded first
   const t = (k, v) => { let s = L[k] ?? k; if (v) for (const x in v) s = s.split("{" + x + "}").join(v[x]); return s; };
   // a line with a count: <key>_one / _few / _many / _other by the language's plural rules, _other when there is no such form
-  const PR = new Intl.PluralRules(LANG), tn = (k, n, v) => t(L[k + "_" + PR.select(n)] != null ? k + "_" + PR.select(n) : k + "_other", v);
+  const PR = typeof Intl.PluralRules === "function" ? new Intl.PluralRules(LANG) : { select: () => "other" };
+  const tn = (k, n, v) => t(L[k + "_" + PR.select(n)] != null ? k + "_" + PR.select(n) : k + "_other", v);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   const AUTO = document.querySelector("#auto");                 // the main page's "start by itself" option (only there)
-  const K = { theme: "unlock:theme", lang: "unlock:lang", mask: "unlock:mask", hist: "unlock:hist", dex: "unlock:dex", auto: "unlock:auto" };
+  const K = { theme: "unlock:theme", lang: "unlock:lang", mask: "unlock:mask", hist: "unlock:hist", dex: "unlock:dex", auto: "unlock:auto", max: "unlock:max" };
   const country = cc => { try { return regionName(cc, LANG); } catch (e) { return cc; } };
   const flag = cc => /^[A-Z]{2}$/.test(cc || "") && cc !== "XK" ? `<img class="flag" src="/flags/${flagCode(cc)}.svg" alt="" width="20" height="15">` : "";
   for (const s of ALL_SERVICES) if (s.names && s.names[LANG]) s.name = s.names[LANG];   // the name this language uses
-  const SV = Object.fromEntries(ALL_SERVICES.map(s => [s.id, s]));
   // what this page tests (the build's D.scope): every service on the main page, a category on its page, one service
   // on a service's page (ONE). Nothing outside it is asked, listed or shared.
   const ONE = D.one || null, SERVICES = D.scope ? ALL_SERVICES.filter(s => D.scope.includes(s.id)) : ALL_SERVICES;
   const CATS = ALL_CATS.filter(c => SERVICES.some(s => s.cat === c));
   /* @lib */
+  const SV = fromEntries(ALL_SERVICES.map(s => [s.id, s]));     // after @lib: uses the old-kernel fromEntries helper
   // Our own measurement endpoints are deploy-time data (the shell injects the metas, tool-contract §2): without
   // ms-anchors there is no split hint, because this copy has no probes to confirm split routing with.
   const SPLIT = splitHint(readAnchors());
@@ -38,9 +39,12 @@
   else document.documentElement.removeAttribute("data-ms-embed");
   const post = m => { if (EMBED) window.parent.postMessage(Object.assign({ ms: "checkup", v: 1, tool: "unlock" }, m), EMBED); };
   if (EMBED) {
-    // the report page sizes the frame to the content; links open outside it
+    // the report page sizes the frame to the content; links open outside it. ResizeObserver is missing in Safari 12
+    // (Chrome 64+ has it): without it, report the size once loaded and once after the first layout.
     let h = 0;
-    new ResizeObserver(() => { const n = Math.ceil(document.querySelector(".app").getBoundingClientRect().height); if (n !== h) post({ type: "size", height: h = n }); }).observe(document.querySelector(".app"));
+    const sendSize = () => { const n = Math.ceil(document.querySelector(".app").getBoundingClientRect().height); if (n !== h) post({ type: "size", height: h = n }); };
+    if (typeof ResizeObserver === "function") new ResizeObserver(sendSize).observe(document.querySelector(".app"));
+    else { addEventListener("load", sendSize); setTimeout(sendSize, 100); }
     for (const a of $$("a[href]")) { a.target = "_blank"; a.rel = "noopener"; }
   }
 
@@ -57,11 +61,20 @@
   /* ---------- asking the services ---------- */
   const TIMEOUT = 8000;                                        // one request
   const ITEM_TIMEOUT = 10000;                                  // one service, all its requests: past this it is a timeout
+  // AbortSignal.timeout is missing in Safari before 16 and Chrome before 103; the shell adds it on 1ms.dog, and this
+  // fallback keeps a self-hosted copy working when the API is deleted too (old-kernel audit).
+  const timeoutSignal = ms => {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+    if (typeof AbortController !== "function") return undefined;
+    const c = new AbortController();
+    setTimeout(() => { try { c.abort(new DOMException("signal timed out", "TimeoutError")); } catch (e) { const x = new Error("signal timed out"); x.name = "TimeoutError"; try { c.abort(x); } catch (y) { try { c.abort(); } catch (z) {} } } }, ms);
+    return c.signal;
+  };
   const bust = u => u + (u.includes("?") ? "&" : "?") + "_u=" + Math.random().toString(36).slice(2, 10);
   // a readable answer: { st, text } or a thrown { why: "timeout" | "net" }
   async function read(url, init) {
     let r;
-    try { r = await fetch(init && init.method === "POST" ? url : bust(url), Object.assign({ cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(TIMEOUT) }, init)); }
+    try { r = await fetch(init && init.method === "POST" ? url : bust(url), Object.assign({ cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: timeoutSignal(TIMEOUT) }, init)); }
     catch (e) { throw { why: e && e.name === "TimeoutError" ? "timeout" : "net" }; }
     return { st: r.status, text: await r.text().catch(() => "") };
   }
@@ -109,27 +122,51 @@
   // (public/_redirects). A browser follows at most MAX redirects (20 in Chrome and Firefox), so a request sent through
   // MAX - k of ours loads only when the service adds at most k of its own.
   const hop = (n, url) => { const u = new URL(url); return `/h/${n}/${u.host}${u.pathname}${u.search}`; };
+  // Chrome/Chromium/Firefox follow 20 redirects; WebKit (Safari and every iOS browser) 16. The documented limit is
+  // used directly for those engines so the 20-redirect calibration probe is not on the critical path; any other
+  // engine still calibrates and remembers the answer.
+  const knownMax = () => {
+    const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+    if (/Firefox\//.test(ua) || /Chrome\/|Chromium\//.test(ua)) return 20;
+    if (/AppleWebKit\//.test(ua) && (/(iPhone|iPad|iPod)/.test(ua) || (/Safari\//.test(ua) && !/Android/.test(ua)))) return 16;
+    return 0;
+  };
   let maxP = null;
-  const maxHops = () => maxP || (maxP = (async () => {
-    const self = location.origin + "/hop.txt", at = n => loads(hop(n, self));
-    // Chrome and Firefox follow 20 redirects, so a probe at 21 is a guaranteed failure in every run's network log
-    // and console; 20 that loads is the answer, and only below 20 (Safari: 16) is the largest n that loads searched for
-    if (await at(20)) return 20;
-    let lo = 0, hi = 19;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (await at(mid)) lo = mid; else hi = mid - 1; }
-    return lo >= 4 ? lo : 0;
-  })());
-  // how many redirects url adds, up to `upto`; null when it can't be measured
+  const maxHops = () => {
+    if (maxP) return maxP;
+    const known = knownMax();
+    if (known) return maxP = Promise.resolve(known);
+    // the browser's redirect limit is a property of the browser, not the network: remember a calibrated value across
+    // pages/visits, so a service page doesn't repeat the 20-redirect probe
+    const saved = +store.get(K.max) || 0;
+    if (saved >= 4 && saved <= 25) return maxP = Promise.resolve(saved);
+    return maxP = (async () => {
+      const self = location.origin + "/hop.txt", at = n => loads(hop(n, self));
+      // Chrome and Firefox follow 20 redirects, so a probe at 21 is a guaranteed failure in every run's network log
+      // and console; 20 that loads is the answer, and only below 20 (Safari: 16) is the largest n that loads searched for
+      if (await at(20)) return 20;
+      let lo = 0, hi = 19;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (await at(mid)) lo = mid; else hi = mid - 1; }
+      return lo >= 4 ? lo : 0;
+    })().then(v => { if (v) store.set(K.max, String(v)); else maxP = null; return v; });   // a failed calibration retries next run
+  };
+  // how many redirects url adds, up to `upto`; null when it can't be measured. The 0 case is one probe; when it is
+  // not 0, the remaining probes run together (same minimum k, without waiting for each 20-redirect chain in turn).
   async function addedHops(url, upto) {
     const max = await maxHops(); if (!max) return null;
-    for (let k = 0; k <= upto; k++) if (await loads(hop(max - k, url))) return k;
-    return null;
+    if (await loads(hop(max, url))) return 0;
+    if (upto < 1) return null;
+    const rs = await Promise.all(Array.from({ length: upto }, (_, i) => loads(hop(max - i - 1, url))));
+    const at = rs.indexOf(true);
+    return at >= 0 ? at + 1 : null;
   }
 
   // Netflix answers its own country's path (/jp/) directly and redirects every other country's; the US is the root.
-  async function netflixCountry(prefer) {
+  // rootP is started with the run (it doesn't need the other services' countries); the country list is tried in the
+  // order the others see first once that is known.
+  async function netflixCountry(prefer, rootP) {
     const max = await maxHops(); if (!max) return { hops: null };
-    if (await loads(hop(max, "https://www.netflix.com/"))) return { cc: "US", hops: 0 };
+    if (await (rootP || loads(hop(max, "https://www.netflix.com/")))) return { cc: "US", hops: 0 };
     const deny = SV.netflix.deny.split(" ");
     const list = [...new Set([...prefer, ...NETFLIX_TRY])].filter(cc => cc !== "US" && !deny.includes(cc));
     for (let i = 0; i < list.length; i += 6) {
@@ -176,7 +213,7 @@
   const DATA_BASE = (endpoints("ms-data").base || "").replace(/\/+$/, "");
   const WATCH = DATA_BASE ? DATA_BASE + "/unlock/status.json" : "";
   let watchP = null;
-  const watch = () => watchP || (watchP = !WATCH ? Promise.resolve(null) : fetch(WATCH, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(4000) })
+  const watch = () => watchP || (watchP = !WATCH ? Promise.resolve(null) : fetch(WATCH, { credentials: "omit", referrerPolicy: "no-referrer", signal: timeoutSignal(4000) })
     .then(r => r.ok ? r.json() : null).then(j => j && j.v === 1 && j.services && Date.now() - Date.parse(j.at) < 3 * 3600e3 ? j : null).catch(() => null));
   watch();                                                     // asked at once: the first answers don't wait for it
   const watchBad = id => { const w = S.w && S.w.services[id]; return !!w && w.s !== "ok" && w.streak >= 2; };
@@ -201,7 +238,7 @@
   const dnsAsk = () => {
     if (!WATCH || !DNS_ZONE) return Promise.resolve(null);
     const tok = [...crypto.getRandomValues(new Uint8Array(20))].map(b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
-    return fetch(`https://${tok}-u.${DNS_ZONE}/`, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(6000) })
+    return fetch(`https://${tok}-u.${DNS_ZONE}/`, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: timeoutSignal(6000) })
       .then(r => r.ok ? r.json() : null).then(j => {
         if (!j || !Array.isArray(j.hits)) return null;
         const seen = new Set(), rs = [];
@@ -213,7 +250,7 @@
   // any site read the answer (origin=*). Shown under the totals with the services that refused you as a proxy (Sling TV);
   // the address itself isn't kept or shared.
   const wikiAsk = () => fetch("https://en.wikipedia.org/w/api.php?action=query&meta=userinfo&uiprop=blockinfo&format=json&origin=*",
-    { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(6000) })
+    { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: timeoutSignal(6000) })
     .then(r => r.ok ? r.text() : "").then(wikiBlock).catch(() => null);
   // the services whose answer waits for the others: the country they see (guess) and Netflix's list to try
   const LATE = s => !!(s.probe.netflix || s.probe.hops || (!s.probe.api && !s.probe.trace && !s.probe.jsonp));
@@ -223,7 +260,7 @@
 
   /* ---------- state and rendering ---------- */
   // shared: a result from a link being shown (no addresses; nothing is tested until the visitor asks)
-  const S = { r: {}, v: {}, done: false, gen: 0, shared: null, broken: false, guess: null, cnOk: false, me: null, w: null, dns: null, prev: null, wiki: null };
+  const S = { r: {}, v: {}, done: false, gen: 0, shared: null, broken: false, guess: null, cnOk: false, me: null, w: null, dns: null, prev: null, wiki: null, head: false };
   const masked = () => store.get(K.mask) === "1";
   const ipTxt = ip => masked() ? maskIp(ip) : ip;
   const IPQS = (document.querySelector('meta[name="ipqs"]') || {}).content || "";
@@ -238,6 +275,16 @@
   const CHECK = (document.querySelector('meta[name="check"]') || {}).content || "";
   if (CHECK && !EMBED) $("#progTxt").insertAdjacentHTML("afterend",
     `<a class="xl ck" href="${esc(CHECK.replace(/\/$/, "") + D.home[LANG])}" target="_blank" rel="noopener">${esc(t("ck_link"))}${EXT}</a>`);
+  // The AI category and service pages carry one natural line next to the result pointing to the tools that go
+  // deeper; only when the shell supplies all three metas (a self-hosted copy has none, so it stays hidden).
+  if (D.ai) {
+    const rel = $("#rel");
+    if (rel && IPQS && EGRESS && CHECK) {
+      const tool = (base, label) => `<a class="xl" href="${esc(base.replace(/\/$/, "") + D.home[LANG])}" target="_blank" rel="noopener">${esc(label)}${EXT}</a>`;
+      rel.innerHTML = t("ai_rel", { egress: tool(EGRESS, t("egress_link")), ipqs: tool(IPQS, t("ipq_link")), check: tool(CHECK, t("ck_link")) });
+      rel.hidden = false;
+    }
+  }
 
   // A row keeps its size from the start: only the text inside changes.
   function renderRow(id) {
@@ -284,10 +331,13 @@
   function renderSum() {
     const n = tally(Object.values(S.v));
     for (const k of ["ok", "no", "reach", "fail"]) $(`#sum .t-${k} b`).textContent = S.gen || S.shared ? n[k] : "–";
-    // the result in one line, with the share button beside it
+    // the result in one line, with the share button beside it. On the main page the headline only depends on the
+    // five services in verdict(): once the readable answers are final and those five are in, it can't change even
+    // while a blocked long-tail service waits out its time limit.
     const has = S.done && Object.keys(S.v).length > 0;
-    $("#vh").textContent = has ? (ONE ? "" : headline()) : S.gen && !ONE ? t("v_wait") : !S.gen && !S.shared && !S.broken && AUTO ? t("idle", { n: SERVICES.length }) : "";   // one service: its panel says it
-    $("#vline").classList.toggle("wait", !has);
+    const head = has || (S.head && !D.scope && !ONE && ["chatgpt", "claude", "gemini", "netflix", "disney"].every(id => S.v[id]));
+    $("#vh").textContent = has ? (ONE ? "" : headline()) : head ? headline() : S.gen && !ONE ? t("v_wait") : !S.gen && !S.shared && !S.broken && AUTO ? t("idle", { n: SERVICES.length }) : "";   // one service: its panel says it
+    $("#vline").classList.toggle("wait", !head);
   }
   // Notes under the totals, once everything is in: which countries the services see (several: split routing), and
   // whether the browser's time zone fits. While running, two placeholder lines hold their space.
@@ -297,7 +347,7 @@
   // party, not cached. Self-hosted without the shell it is a 404, and the services' own answers are all there is.
   let meP = null;
   watch();
-  const me = () => meP || (meP = fetch("/_ms/me", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(TIMEOUT) })
+  const me = () => meP || (meP = fetch("/_ms/me", { cache: "no-store", credentials: "omit", signal: timeoutSignal(TIMEOUT) })
     .then(r => r.ok ? r.json() : {}).catch(() => ({})).then(x => (S.me = x && typeof x === "object" ? x : {})));
   // the country the services agree on, or else the connection's own
   const mainCc = ex => (ex[0] && ex[0].cc) || (!S.shared && S.me && S.me.country) || "";
@@ -430,9 +480,9 @@
   async function run() {
     leaveShared();
     const gen = ++S.gen, N = SERVICES.length;
-    Object.assign(S, { r: {}, v: {}, done: false, guess: null, cnOk: false, dns: null, wiki: null });
+    Object.assign(S, { r: {}, v: {}, done: false, guess: null, cnOk: false, dns: null, wiki: null, head: false });
     const dnsP = Promise.all([dnsAsk().then(d => { if (gen === S.gen) S.dns = d; }), ONE ? null : wikiAsk().then(w => { if (gen === S.gen) S.wiki = w; })]);
-    maxP = null; meP = null;
+    meP = null;
     $("#run").disabled = true; $("#run").classList.add("busy"); $("#run span").textContent = t("running"); $("#share").disabled = true;
     renderAll();
     // the bar counts verdicts, as the totals above it do; the last few still out are named (a slow or blocked one is
@@ -440,7 +490,10 @@
     let d = 0, failed = 0, err = false; setProg(0, N);
     const left = new Set(SERVICES.map(s => s.id));
     const prog = () => { if (gen !== S.gen || S.done) return; setProg(Math.min(d, N - 1), N);
-      if (left.size && left.size <= 5 && !ONE) $("#progTxt").textContent += " · " + t("pr_wait", { list: [...left].map(id => SV[id].name).join(t("join")) }); };
+      if (left.size && !ONE && (left.size <= 5 || d >= N - 15)) {
+        const ids = [...left], list = ids.slice(0, 5).map(id => SV[id].name).join(t("join")) + (ids.length > 5 ? ` +${ids.length - 5}` : "");
+        $("#progTxt").textContent += " · " + t("pr_wait", { list });
+      } };
     const watched = Promise.race([watch(), new Promise(r => setTimeout(r, 3000, null))]).then(w => { S.w = w; });
     // One service can't hold the run: whatever it is still doing after ITEM_TIMEOUT is settled as a timeout (its route
     // was too slow or blocked), so the totals, the report card and the share button arrive on time.
@@ -466,20 +519,27 @@
       post({ type: "progress", done: d, total: N, text: t("progress", { d, n: N }) });
     };
     me();                                                       // who this connection is, as the shell sees it
-    maxHops();                                                  // measure the redirect limit while the first answers come in
+    maxHops();                                                  // measure (or reuse the pre-warmed) redirect limit
     const early = SERVICES.filter(s => !LATE(s)), late = SERVICES.filter(LATE);
+    // The services that can be read start first, in SERVICES order (AI first, then streaming, social, regional TV), so
+    // they get the browser's first connections before the long tail of reachability guesses. The rest are judged by
+    // the country most of them see, taken once most have answered (or after 4 seconds), not after the slowest.
+    let answered = 0, ready;
+    const enough = new Promise(r => { ready = r; setTimeout(r, 4000); }), need = Math.ceil(early.length * 0.8);
+    if (!need) ready();                                         // a service page whose only check is a late one needs no early answers
+    const earlyAll = Promise.all(early.map(async s => { const r = await within(ask(s)); if (++answered >= need) ready(); await watched; settle(s, r); }));
     // a redirect test counts once its redirects are counted, the others when they answer
-    const reach = Object.fromEntries(late.map(s => [s.id, ask(s)]));
+    const reach = fromEntries(late.map(s => [s.id, ask(s)]));
+    // Redirect probes don't need the country majority: start them as soon as reachability says the site opens, and
+    // settle them later with the country the others see. This overlaps the 20-redirect chains with the readable
+    // services instead of waiting for enough + fixGuess first.
+    const nf = late.find(s => s.probe.netflix);
+    const netRootP = nf ? reach[nf.id].then(x => x.reach ? maxHops().then(max => max ? loads(hop(max, "https://www.netflix.com/")) : false) : false) : null;
+    const hopP = fromEntries(late.filter(s => s.probe.hops).map(s => [s.id, reach[s.id].then(x => x.reach ? addedHops(s.probe.hops, 3) : null)]));
     // a page with a mainland-China-only service that can't be read but without Mango TV and Tencent Video (its own
     // page, say) asks those two as well, for the route that site takes: not shown, not shared, only that answer
     const cnHelp = SERVICES.some(s => s.only === "CN" && LATE(s)) ? ALL_SERVICES.filter(s => s.only === "CN" && !LATE(s) && !SERVICES.includes(s)) : [];
     const helped = Promise.all(cnHelp.map(s => within(ask(s)).then(r => judge(s, r, null).v === "ok")));
-    // The services that can be read come in first; the rest are judged by the country most of them see. That country
-    // is taken once most have answered (or after 4 seconds), not after the slowest (a blocked one waits out its time
-    // limit), and checked again once all are in.
-    let answered = 0, ready;
-    const enough = new Promise(r => { ready = r; setTimeout(r, 4000); }), need = Math.ceil(early.length * 0.8);
-    const earlyAll = Promise.all(early.map(async s => { const r = await within(ask(s)); if (++answered >= need) ready(); await watched; settle(s, r); }));
     const who = await me();
     // the country to assume where a service's own answer can't be read, from the answers in so far; true when it changed
     const fixGuess = async () => {
@@ -505,27 +565,31 @@
       const r = await within((async () => {
         const x = await reach[s.id];
         if (x.reach) {
-          if (s.probe.netflix) Object.assign(x, await netflixCountry(prefer));
+          if (s.probe.netflix) Object.assign(x, await netflixCountry(prefer, netRootP));
           // up to 3 either way (a "not here" page sends those it serves home: one redirect or more); once more when
           // nothing loaded, as a slow page among sixty requests misses the time limit now and then
-          else if (s.probe.hops) x.hops = await addedHops(s.probe.hops, 3) ?? await addedHops(s.probe.hops, 3);
+          else if (s.probe.hops) x.hops = await hopP[s.id] ?? await addedHops(s.probe.hops, 3);
         }
         return x;
       })());
       settle(s, r);
     }), earlyAll.then(async () => {
       // every readable answer is in: if the country most of them see changed, the services judged by it follow
-      if (gen !== S.gen || !(await fixGuess())) return;
-      for (const s of late) if (S.r[s.id]) { if (s.only === "CN" && S.cnOk) S.r[s.id].cn = true; S.v[s.id] = judge(s, S.r[s.id], guessFor(s)); if (watchBad(s.id) && S.v[s.id].how !== "guess" && S.v[s.id].v !== "fail") S.v[s.id] = judge({ ...s, probe: { reach: s.site } }, { reach: true }, guessFor(s)); renderRow(s.id); }
-      renderGroups(); renderSum(); renderFocus();
+      if (gen !== S.gen) return;
+      if (await fixGuess()) {
+        for (const s of late) if (S.r[s.id]) { if (s.only === "CN" && S.cnOk) S.r[s.id].cn = true; S.v[s.id] = judge(s, S.r[s.id], guessFor(s)); if (watchBad(s.id) && S.v[s.id].how !== "guess" && S.v[s.id].v !== "fail") S.v[s.id] = judge({ ...s, probe: { reach: s.site } }, { reach: true }, guessFor(s)); renderRow(s.id); }
+        renderGroups(); renderFocus();
+      }
+      S.head = true; renderSum();                         // the five-service headline is final now (if they have settled)
     })]);
-    await dnsP;
     if (gen !== S.gen) return;
     S.done = true;
     remember();
     renderAll(); setProg(N, N);
     $("#run").disabled = false; $("#run").classList.remove("busy"); $("#run span").textContent = t("rerun"); $("#share").disabled = false;
     if (EMBED && !err) post(report());
+    // the DNS and Wikipedia notes aren't service verdicts: don't hold the result line, totals or share button for them
+    dnsP.then(() => { if (gen === S.gen) renderNotes(); });
   }
   // a shared result's page (or one whose link can't be read) opens the language's own page to test
   // (with ?run=1: the page opened starts at once, whether or not it starts by itself)
@@ -555,25 +619,38 @@
   $$("[data-hstep]").forEach(b => { b.onclick = () => showHelp(helpIdx + +b.dataset.hstep); });
 
   /* ---------- a shared result ---------- */
-  // the shared 1ms.dog banner above it says whose result this is and offers the visitor's own test
+  // the shared 1ms.dog banner above it says whose result this is and offers the visitor's own test; below the result
+  // headline, a fast path tests only the AI services (that category page starts by itself), while the banner and the
+  // main button keep the full test
   function showShared(R) {
     Object.assign(S, { r: {}, v: R.verdicts, shared: R, done: true, gen: 0 });
     eye.hidden = true; $("#share").hidden = true;                 // someone else's result isn't shared again from here
     renderAll();
-    $("#run span").textContent = t("test_mine"); $("#run").disabled = false; $("#share").disabled = false;
-    import("/assets/share/share.js?v=11").then(({ received }) => received({ lang: LANG, ts: R.ts, at: $(".hero"), test: () => $("#run").onclick() })).catch(() => {});
+    $("#run span").textContent = t("all_link", { n: SERVICES.length }); $("#run").disabled = false; $("#share").disabled = false;
+    const q = $("#recvQuick");
+    if (q) {
+      q.innerHTML = `<a class="btn" id="recvAi" href="${esc(D.home[LANG] + "ai/")}">${esc(t("recv_ai"))}</a><span class="m">${esc(t("recv_ai_hint", { n: SERVICES.length }))}</span>`;
+      q.hidden = false;
+    }
+    import("/assets/share/share.js?v=12").then(({ received }) => {
+      const r = received({ lang: LANG, ts: R.ts, at: $(".hero"), test: () => $("#run").onclick() });
+      const a = $("#recvAi");
+      if (a) a.addEventListener("click", () => r.remove());        // counted as the visitor's own test, like the banner button
+    }).catch(() => {});
   }
   // a result link that can't be read (cut short, mistyped, a format this page doesn't know) says so, and waits
   function showBroken() {
     S.broken = true; eye.hidden = true;
     document.documentElement.setAttribute("data-shared", "");
     $("#sharedTxt").textContent = t("share_bad");
+    const q = $("#recvQuick"); if (q) q.hidden = true;
     renderAll();
     $("#run span").textContent = t("test_mine"); $("#run").disabled = false;
   }
   function leaveShared() {
     if (!S.shared && !S.broken) return;
     S.shared = null; S.broken = false; eye.hidden = false; $("#share").hidden = false; document.documentElement.removeAttribute("data-shared");
+    const q = $("#recvQuick"); if (q) q.hidden = true;
     history.replaceState(null, "", location.pathname.replace(/r\/[a-z]+\/$/, ""));
   }
 
@@ -673,7 +750,7 @@
   let dialog = null;
   $("#share").onclick = async () => {
     if (!S.done) return;
-    const mod = await import("/assets/share/share.js?v=11").catch(() => null);
+    const mod = await import("/assets/share/share.js?v=12").catch(() => null);
     if (!mod) { window.msShareDown && window.msShareDown(); return; }
     const { share } = mod;
     dialog = share({
@@ -728,7 +805,7 @@
       summary: has ? `${headline()} · ${t("v_ok")} ${n.ok} · ${t("v_no")} ${n.no} · ${t("v_reach")} ${n.reach} · ${t("v_fail")} ${n.fail}` : t("v_wait"),
       data: { page: location.pathname, lang: LANG, shared: !!S.shared, done: S.done, link: has ? shareLink() : null,
         tz: (S.shared ? S.shared.tz : tzCc()) || null, guess: S.guess,
-        results: Object.fromEntries(SERVICES.filter(s => S.v[s.id]).map(s => {
+        results: fromEntries(SERVICES.filter(s => S.v[s.id]).map(s => {
           const v = S.v[s.id], r = S.r[s.id] || {};
           return [s.id, { v: v.v, how: v.how || null, why: v.why || null, cc: v.cc || null, err: r.err || undefined, n: r.n || undefined, reach: r.reach == null ? undefined : r.reach }];
         })) },
@@ -747,6 +824,7 @@
     // "Test mine" on a shared result lands here with ?run=1: start now, and take it off the address
     const now = new URLSearchParams(location.search).get("run") === "1";
     if (now) history.replaceState(null, "", location.pathname + location.hash);
+    maxHops();                                                 // warm the redirect limit while the visitor reads (main page waits for the button)
     if (!AUTO || now || store.get(K.auto) === "1") run();
     else { $("#run span").textContent = t("start"); $("#run").disabled = false; renderAll(); }
   }

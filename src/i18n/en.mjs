@@ -201,6 +201,8 @@ export default {
   tz_bad_s: "The sharer's browser time zone was {a}, but services placed them in {b}. AI services may read this as a sign of a proxy.",
   egress_link: "See the IP each site sees",
   ck_link: "Run a full checkup",             // to the connection checkup (check.1ms.dog), beside the totals
+  ipq_link: "check IP quality",
+  ai_rel: "AI services judge by IP location and risk. To check the route behind this result: {egress}, {ipqs}, or {check}.",
   progress: "{d} / {n} services",
   done: "{n} services checked",
   rerun: "Check again",
@@ -211,6 +213,8 @@ export default {
   share: "Share",
   share_text: "{v} · Streaming & AI Unlock Check",
   test_mine: "Check mine",
+  recv_ai: "Test AI services only (fast)",
+  recv_ai_hint: "Skip the full {n}-service run for now; the AI page starts testing as soon as it opens.",
   share_bad: "Can't read this result. The link may be incomplete.",     // a result link that can't be read
   // embedded in the connection checkup: the first dozen services all failed to open
   err_blocked: "None of the checks could start. An ad blocker (uBlock, AdGuard…) may be stopping them; pause it and try again",

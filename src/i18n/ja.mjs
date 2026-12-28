@@ -177,6 +177,8 @@ export default {
   tz_bad_s: "共有した人のブラウザのタイムゾーンは{a}でしたが、サービスは{b}と判定しました。AI サービスにプロキシ利用と見なされることがあります。",
   egress_link: "各サイトに見えている IP を見る",
   ck_link: "接続をまとめて診断する",             // to the connection checkup (check.1ms.dog), beside the totals
+  ipq_link: "IP 品質をチェック",
+  ai_rel: "AI サービスは IP の地域とリスクで判定します。この結果の回線をさらに確かめるなら、{egress}、{ipqs}、または{check}。",
   progress: "{d} / {n} サービス",
   done: "{n} サービスを確認しました",
   rerun: "もう一度確認",
@@ -187,6 +189,8 @@ export default {
   share: "共有",
   share_text: "{v} · 動画配信・AI チェック",
   test_mine: "自分も確認する",
+  recv_ai: "AI サービスだけテスト（速い）",
+  recv_ai_hint: "全 {n} 項目を待たずに、AI ページを開くとすぐテストが始まります。",
   share_bad: "この結果を読み込めません。リンクが途中で切れている可能性があります",     // a result link that can't be read
   // embedded in the connection checkup: the first dozen services all failed to open
   err_blocked: "確認のリクエストがすべて失敗しました。広告ブロッカー（uBlock、AdGuard など）に止められている可能性があります。一時的に止めてからお試しください",

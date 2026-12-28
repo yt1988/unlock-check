@@ -179,6 +179,8 @@ export default {
   tz_bad_s: "공유자의 브라우저 시간대: {a}, 서비스가 판단한 위치: {b}. AI 서비스가 프록시 사용으로 볼 수 있어요.",
   egress_link: "사이트마다 보이는 IP 보기",
   ck_link: "연결 전체 점검하기",             // to the connection checkup (check.1ms.dog), beside the totals
+  ipq_link: "IP 품질 확인",
+  ai_rel: "AI 서비스는 IP 위치와 위험도로 판단해요. 이 결과의 회선을 더 확인하려면: {egress}, {ipqs}, {check}.",
   progress: "서비스 {d} / {n}",
   done: "서비스 {n}개 확인 완료",
   rerun: "다시 확인",
@@ -189,6 +191,8 @@ export default {
   share: "공유",
   share_text: "{v} · 스트리밍·AI 지역 제한 확인",
   test_mine: "내 결과 확인",
+  recv_ai: "AI 서비스만 테스트(빠름)",
+  recv_ai_hint: "전체 {n}개를 기다리지 않고 AI 페이지를 열면 바로 테스트가 시작돼요.",
   share_bad: "이 결과를 읽을 수 없어요. 링크가 잘렸을 수 있어요",     // a result link that can't be read
   // embedded in the connection checkup: the first dozen services all failed to open
   err_blocked: "모든 확인 요청이 실패했어요. 광고 차단 확장(uBlock, AdGuard 등)이 막고 있을 수 있으니 잠시 끄고 다시 시도해 주세요",

@@ -198,6 +198,8 @@ export default {
   tz_bad_s: "La zona horaria del navegador de quien lo compartió era {a}, pero los servicios lo ubicaron en {b}. Los servicios de IA pueden tomarlo como señal de un proxy.",
   egress_link: "Ver la IP que ve cada sitio",
   ck_link: "Hacer un chequeo completo",             // to the connection checkup (check.1ms.dog), beside the totals
+  ipq_link: "comprobar la calidad de la IP",
+  ai_rel: "Los servicios de IA deciden por la ubicación y el riesgo de la IP. Para revisar mejor esta ruta, mira {egress}, {ipqs} o {check}.",
   progress: "{d} / {n} servicios",
   done: "{n} servicios comprobados",
   rerun: "Comprobar de nuevo",
@@ -208,6 +210,8 @@ export default {
   share: "Compartir",
   share_text: "{v} · Test de desbloqueo de streaming e IA",
   test_mine: "Comprobar el mío",
+  recv_ai: "Probar solo los servicios de IA (rápido)",
+  recv_ai_hint: "Sin esperar los {n} servicios completos: la página de IA empieza a probar al abrirse.",
   share_bad: "No se puede leer este resultado. Puede que el enlace esté incompleto",     // a result link that can't be read
   // embedded in the connection checkup: the first dozen services all failed to open
   err_blocked: "Ninguna comprobación pudo empezar. Puede que un bloqueador de anuncios (uBlock, AdGuard…) las esté frenando; páusalo y vuelve a intentarlo",

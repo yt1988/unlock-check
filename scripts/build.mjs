@@ -96,7 +96,7 @@ export async function build({ check = false } = {}) {
   const stJs = (await transform(stSrc, { loader: "js", minify: true, target: "es2019", legalComments: "none" })).code, stName = `status.${hash(stJs)}.js`;
 
   // the strings the browser needs; the page's own text is already in the HTML
-  const RUNTIME = /^(name|fd_\w+|v_\w+|how_\w+|why_\w+|note_\w+|watch_\w+|ago_\w+|dns_\w+|pl_\w+|id_\w+|ln_\w+|pr_\w+|sp_\w+|start|idle|fo_\w+|ex_\w+|tz_\w+|wait_\w+|ip_\w+|ipq_title|vh_\w+|th_\w+|egress_link|ck_link|progress|done|rerun|running|hide|show|share|share_text|test_mine|share_bad|err_blocked|join)$/;
+  const RUNTIME = /^(name|fd_\w+|v_\w+|how_\w+|why_\w+|note_\w+|watch_\w+|ago_\w+|dns_\w+|pl_\w+|id_\w+|ln_\w+|pr_\w+|sp_\w+|start|idle|fo_\w+|ex_\w+|tz_\w+|wait_\w+|ip_\w+|ipq_title|ipq_link|vh_\w+|th_\w+|egress_link|ck_link|progress|done|rerun|running|hide|show|share|share_text|test_mine|all_link|recv_ai|recv_ai_hint|ai_rel|share_bad|err_blocked|join)$/;
   const path = slug => "/" + (slug ? slug + "/" : "");
   const N = SERVICES.length;
   const pages = [], files = {};
@@ -254,6 +254,7 @@ ${CATS.map(c => `      <h2><a href="${href({ cat: c })}">${esc(T("cat_" + c).nav
     }
 
     function page(head, paths, root, p, v) {
+      const aiPage = p && (p.cat === "ai" || (p.svc && SV(p.svc).cat === "ai"));
       const helpNav = v.faq.map(([q], i) => `<button type="button" role="tab" data-hq="${i}" aria-selected="${i === 0}">${esc(q)}</button>`).join("");
       const helpC = v.faq.map(([q, a], i) => `<article data-hqb="${i}"${i ? " hidden" : ""}><h3>${esc(q)}</h3><p>${a}</p></article>`).join("");
       const html = (v.main ? tpl.replace(/<main>[\s\S]*<\/main>/, () => "<main>" + v.main + "  </main>").replace("{{js}}", stName) : tpl)
@@ -264,12 +265,13 @@ ${CATS.map(c => `      <h2><a href="${href({ cat: c })}">${esc(T("cat_" + c).nav
         .replace("{{autoOpt}}", p ? "" : `          <label class="auto"><input type="checkbox" id="auto"><span>${esc(T("auto_label"))}</span></label>\n`)
         .replace("{{play}}", p ? "" : `    <section class="play card" id="play" hidden><div class="pl"></div></section>\n`)
         .replace("{{notesWait}}", (p && p.svc ? ["wait_ip", "wait_tz"] : ["wait_ex", "wait_ip", "wait_tz"]).map(k => `<li class="nt wait"><i></i><span>${esc(T(k))}</span></li>`).join(""))
+        .replace("{{rel}}", aiPage ? `      <p class="rel" id="rel" hidden></p>\n` : "")
         .replace("{{focus}}", focusOf(p && p.svc)).replace("{{list}}", listOf(p)).replace("{{allLink}}", allLink(p)).replace("{{nav}}", nav)
         .replace("{{heroAttr}}", p && p.svc ? " data-one" : "")
         .replace("{{helpNav}}", helpNav).replace("{{helpC}}", helpC).replaceAll("{{repo}}", REPO)
         .replace("{{themeLabel}}", esc(T("th_system"))).replaceAll("{{closeLabel}}", esc(T("close")))
         .replace("{{prevLabel}}", esc(T("prev"))).replace("{{nextLabel}}", esc(T("next")))
-        .replace("{{data}}", JSON.stringify({ lang, paths, home: Object.fromEntries(langs.map(([l, sl]) => [l, path(sl)])), egressPath: home, scope: p && p.status ? null : scopeOf(p), one: p && p.svc || null }).replace(/</g, "\\u003c"));
+        .replace("{{data}}", JSON.stringify({ lang, paths, home: Object.fromEntries(langs.map(([l, sl]) => [l, path(sl)])), egressPath: home, ai: aiPage ? 1 : 0, scope: p && p.status ? null : scopeOf(p), one: p && p.svc || null }).replace(/</g, "\\u003c"));
       if (/\{\{\w+\}\}/.test(html)) throw new Error("unfilled placeholder: " + /\{\{\w+\}\}/.exec(html)[0]);
       return html;
     }

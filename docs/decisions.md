@@ -73,6 +73,30 @@ additions go at the end of each section.
   in the browser whatever its status, so it can't be counted (claude.ai/login, gemini.google.com,
   aistudio.google.com). Such a service is checked another way or guessed. (2026-11-01)
 
+- **The redirect limit is the browser's documented one, and hop probes start with the run.** (2026-12-28, #206
+  follow-up) Chrome/Chromium/Firefox follow 20 redirects and WebKit (Safari and every iOS browser) 16; those engines
+  use the documented limit directly, any other engine still calibrates (and remembers the value). The 20-redirect
+  calibration probe cost ~4.3 s on a 150 ms-latency connection and sat in front of every hop test. Hop and Netflix
+  root probes now start as soon as reachability says the site opens, instead of waiting for the country majority;
+  when the k=0 probe fails, addedHops runs the remaining k probes together (same minimum k). The measurement is
+  unchanged: same probes, same verdicts, same 10 s per-service limit. Throttled (150 ms latency, 1.6/0.75 Mbps)
+  Chromium: `/zh-cn/disney-plus/` 8.9 s → 5.9 s from navigation, `/zh-cn/netflix/` 9.4 s → 7.2 s, `/zh-cn/gemini/`
+  5.4 s → 2.8 s.
+- A page whose only check is a late one (`early` empty, e.g. `/gemini/`, `/meta-ai/`, `/netflix/`) no longer waits
+  out the 4-second country window: `need` 0 now calls `ready()` at once. (2026-12-28)
+
+## Waiting and result timing
+
+- **The result line can appear before the last blocked long-tail service times out, but only when it is final.**
+  On the main page the headline depends only on the five services in `verdict()`; once `earlyAll` is in (so the
+  country guess is final) and those five have verdicts, `renderSum` shows it while totals/notes/share still wait
+  for `S.done`. It is never shown before `earlyAll` and there is no provisional headline. (2026-12-28)
+- **DNS and Wikipedia notes don't hold the result.** `dnsP` is no longer awaited before `S.done`; when it resolves
+  it re-renders the notes. The result line, totals and share button no longer wait up to 6 seconds for a note.
+  (2026-12-28)
+- **Progress names the last services sooner.** From 15 services out (or 5), the progress line lists up to five names
+  plus `+N`, so a stalled long tail says what it is waiting for. (2026-12-28)
+
 ## Services, measured
 
 - **STARZ**: its region endpoint answered "available, US" from a Japanese exit: its 403 only refuses datacenter
@@ -198,6 +222,24 @@ additions go at the end of each section.
   `crypto.getRandomValues`, which those browsers have (and the page already uses for the DNS token); the other call
   site is unchanged. Tested with the built bundle's guard and fallback and in Chromium with `crypto.randomUUID` deleted
   (the Mango TV check builds its token with no page error).
+- **Old-kernel audit after `randomUUID`.** (2026-12-28, #206 follow-up) `Object.fromEntries` (Safari 12.0 and Chrome 72
+  lack it) is replaced by the `fromEntries()` loop in `src/lib.mjs` and `src/app.js`; `Intl.PluralRules` is constructed
+  behind a `typeof` guard with `select: () => "other"`; `AbortSignal.timeout` has an `AbortController`/`DOMException`
+  fallback in `src/app.js` and `src/status.js`; `ResizeObserver` is guarded in embed mode with a load/timer fallback.
+  There are no `flatMap` or `Promise.allSettled` call sites in `src/`. Verified in Chromium with
+  `Object.fromEntries`, `flatMap`, `Promise.allSettled`, `Intl.PluralRules`, `AbortSignal.timeout`,
+  `crypto.randomUUID` and `ResizeObserver` deleted: the main page renders 155 rows and runs, `/zh-cn/chatgpt/` answers
+  "可用 日本", `/zh-cn/mango-tv/` sends a v4 `tk2` and answers "可用 中国", with no page error.
+- **Share component v12, the shared-result AI quick path and AI-page links.** (2026-12-28) Copied the shell's
+  `share.js`, `share.css` and `qr.js` verbatim to `public/assets/share/` (v12, including `e756cd3`: the mobile banner's
+  `.ms-recv-t` is `flex: 0 0 auto`, the 44 px CTA is full width, button text uses `var(--ink-fg, #fff)` at weight 600,
+  with `aria-live` and focus handling); imports use `?v=12`. The shared-result banner is inserted before `.hero`, above
+  the result. Below `#vh` sits a "Test AI services only (fast)" link to the same language's `/ai/` category page (it
+  starts by itself and counts as the visitor's own test via `r.remove()`), while the banner button and `#run` keep the
+  full "Test all N services" action. Measured at 375 and 320 px: the banner is 122 px tall, the quick link sits at
+  y=416/483 in a 667 px viewport, and neither overflows; no second unrelated tool link. The AI category and AI service
+  pages carry one contextual line (`ai_rel`) linking to egress, ipqs and check from the shell's metas (hidden without
+  them), in all ten languages; no new pages.
 
 ## Embedded in the checkup
 

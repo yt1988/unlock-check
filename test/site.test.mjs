@@ -99,6 +99,27 @@ test("Mango TV's token works without crypto.randomUUID (#206)", async () => {
   assert.ok(/crypto\.getRandomValues\(new Uint8Array\(16\)\)/.test(app), "UUID v4 built with getRandomValues");
 });
 
+test("old kernels: startup has fallbacks for the modern built-ins (#206 follow-up)", async () => {
+  // Safari 12.0 / Chrome 72 lack Object.fromEntries; Safari 12 lacks ResizeObserver; older engines lack PluralRules
+  // and AbortSignal.timeout. The shipped bundle must not call the bare built-ins at startup, and each guard/fallback
+  // stays in the built file.
+  const html = await page("");
+  const app = await readFile(new URL("../public/assets/" + /app\.[0-9a-f]+\.js/.exec(html)[0], import.meta.url), "utf8");
+  assert.ok(!/Object\.fromEntries|\.flatMap\(|Promise\.allSettled/.test(app), "no bare modern built-ins");
+  assert.ok(/typeof Intl\.PluralRules/.test(app), "PluralRules guarded");
+  assert.ok(/typeof AbortSignal/.test(app), "AbortSignal.timeout guarded");
+  assert.ok(/typeof ResizeObserver/.test(app), "ResizeObserver guarded");
+});
+
+test("share v12, the shared-result AI quick path and AI-page links", async () => {
+  const app = await readFile(new URL("../public/assets/" + /app\.[0-9a-f]+\.js/.exec(await page(""))[0], import.meta.url), "utf8");
+  assert.ok(app.includes('/assets/share/share.js?v=12') && !app.includes('share.js?v=11'), "share component v12");
+  assert.ok((await page("zh-cn/r/all/")).includes('id="recvQuick"'), "shared result has the AI quick-path slot");
+  assert.ok((await page("zh-cn/ai/")).includes('id="rel"'), "AI category page has the related-links line");
+  assert.ok((await page("zh-cn/chatgpt/")).includes('id="rel"'), "AI service page has the related-links line");
+  assert.ok(!(await page("")).includes('id="rel"'), "the main page does not");
+});
+
 test("pages: charset first, standard lang, no inline styles, every service listed, small", async () => {
   for (const [l, slug] of LANGS) for (const p of pageIds()) {
     const f = at(slug, subOf(p)), h = await page(f);

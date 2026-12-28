@@ -44,6 +44,13 @@
   const fail = k => { meta.textContent = t(k); meta.classList.add("warn"); };
   // The VPS's results directory travels as <meta name="ms-data" content="base=…"> (injected by the shell only): the
   // status page reads <base>/unlock/status.json, and a copy without the meta shows the same "off" line as before.
+  const timeoutSignal = ms => {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+    if (typeof AbortController !== "function") return undefined;
+    const c = new AbortController();
+    setTimeout(() => { try { c.abort(new DOMException("signal timed out", "TimeoutError")); } catch (e) { const x = new Error("signal timed out"); x.name = "TimeoutError"; try { c.abort(x); } catch (y) { try { c.abort(); } catch (z) {} } } }, ms);
+    return c.signal;
+  };
   const DATA_META = (document.querySelector('meta[name="ms-data"]') || {}).content || "";
   const DATA_BASE = ((/(?:^|;)base=([^;]*)/.exec(DATA_META) || [])[1] || "").replace(/\/+$/, "");
   const WATCH = DATA_BASE ? DATA_BASE + "/unlock/status.json" : "";
@@ -56,7 +63,7 @@
   const pct = v => v == null ? "–" : (v >= 99.95 ? "100" : v.toFixed(1)) + "%";
   const upCls = v => v == null ? "" : v >= 99.5 ? "c-ok" : v >= 95 ? "c-mid" : "c-bad";
 
-  fetch(WATCH, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000) })
+  fetch(WATCH, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: timeoutSignal(8000) })
     .then(r => r.ok ? r.json() : Promise.reject()).then(j => {
       const S = j.services || {}, runs = Array.isArray(j.runs) && j.runs.length ? j.runs : [j.at];
       if (!j.at || !Object.keys(S).length) throw new Error("empty");

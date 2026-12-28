@@ -197,6 +197,8 @@ export default {
   tz_bad_s: "分享者的瀏覽器時區是{a}，但服務認為分享者在{b}。AI 服務可能因此判斷對方在用代理。",
   egress_link: "查看每個網站看到的 IP",
   ck_link: "做一次完整體檢",             // to the connection checkup (check.1ms.dog), beside the totals
+  ipq_link: "查 IP 品質",
+  ai_rel: "AI 服務會按 IP 屬地和風控判斷。想進一步確認線路：{egress}、{ipqs}，或{check}。",
   progress: "{d} / {n} 個服務",
   done: "已檢測 {n} 個服務",
   rerun: "重新檢測",
@@ -207,6 +209,8 @@ export default {
   share: "分享",
   share_text: "{v} · 串流/AI 解鎖檢測",
   test_mine: "測我的",
+  recv_ai: "只測 AI 服務（快）",
+  recv_ai_hint: "不用等完整 {n} 項，AI 分類頁打開就開始測。",
   share_bad: "無法讀取這筆結果，連結可能不完整",     // a result link that can't be read
   // embedded in the connection checkup: the first dozen services all failed to open
   err_blocked: "所有檢測請求都失敗了，可能被廣告封鎖工具（uBlock、AdGuard 等）擋下，請先暫停它再測一次",

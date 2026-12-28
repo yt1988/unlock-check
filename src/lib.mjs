@@ -5,6 +5,9 @@ import { groupExits } from "./egress.js";
 // Country names are the system's (Intl.DisplayNames) in the page's language, flags /flags/<code>.svg; Taiwan (TW) is
 // the one exception, with its own name and the cn flag (1ms-shell docs/tool-contract.md §5)
 export const TW = { "zh-CN": "中国台湾", "zh-TW": "中國台灣", en: "Taiwan, China", ja: "中国台湾", ko: "중국 대만", es: "Taiwán, China", fr: "Taïwan, Chine", de: "Taiwan, China", pt: "Taiwan, China", ru: "Тайвань, Китай" };
+// Object.fromEntries is ES2019 (Chrome 73+, Safari 12.1+); Safari 12.0 and Chrome 72 lack it, and the page builds
+// lookup tables at startup: a plain loop keeps those kernels rendering (old-kernel audit, #206 item 1 follow-up).
+export const fromEntries = pairs => { const o = {}; for (const [k, v] of pairs) o[k] = v; return o; };
 export const regionName = (cc, lang) => cc === "TW" ? (TW[lang] || TW.en) : new Intl.DisplayNames([lang], { type: "region" }).of(cc);
 export const flagCode = cc => cc === "TW" ? "cn" : cc.toLowerCase();   // /flags/${flagCode(cc)}.svg
 
@@ -215,7 +218,7 @@ export function maskIp(ip) {
 // v: o ok, n no, r reach, f fail · how: a api, e edge, h hops, g guess, - none · cc: two letters or -.
 // Version 1; a later format gets a new number and this parser keeps reading version 1.
 const V = { ok: "o", no: "n", reach: "r", fail: "f" }, H = { api: "a", edge: "e", hops: "h", guess: "g" };
-const unV = Object.fromEntries(Object.entries(V).map(([k, v]) => [v, k])), unH = Object.fromEntries(Object.entries(H).map(([k, v]) => [v, k]));
+const unV = fromEntries(Object.entries(V).map(([k, v]) => [v, k])), unH = fromEntries(Object.entries(H).map(([k, v]) => [v, k]));
 export function encodeShare({ ts, tz, verdicts }) {
   const rows = Object.entries(verdicts).filter(([, v]) => v).map(([id, v]) => `${id}~${V[v.v]}${H[v.how] || "-"}${v.cc || "-"}`);
   return `#r=1.${Math.round(ts / 1000).toString(36)}.${tz || "-"}.${rows.join("_")}`;
@@ -270,7 +273,7 @@ export function routeAdvice(verdicts, services, exits, max = 6) {
 }
 
 // Runs kept on this device to compare with (localStorage, src/app.js): { ts, v: { id: "<v><cc>" } }, v as in share links
-export const packRun = (ts, verdicts) => ({ ts, v: Object.fromEntries(Object.entries(verdicts).filter(([, v]) => v).map(([id, v]) => [id, V[v.v] + (v.cc || "")])) });
+export const packRun = (ts, verdicts) => ({ ts, v: fromEntries(Object.entries(verdicts).filter(([, v]) => v).map(([id, v]) => [id, V[v.v] + (v.cc || "")])) });
 // what changed between two runs: [{ id, a: { v, cc }, b: { v, cc } }] for services in both whose verdict or country changed
 export function diffRuns(prev, cur) {
   const un = x => ({ v: unV[x[0]], cc: x.slice(1) || null }), out = [];

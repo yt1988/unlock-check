@@ -29,6 +29,16 @@
 .nt a.xl svg { width: .95em; height: .95em; flex: none; }
 .bar a.xl { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); text-decoration: none; white-space: nowrap; font-size: 12.5px; } .bar a.xl:hover { text-decoration: underline; }
 .bar a.xl svg { width: .95em; height: .95em; flex: none; }
+/* a shared result's fast path: AI-only category test beside the full test, never a second unrelated tool */
+.recv-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: -4px; }
+.recv-quick .btn { text-decoration: none; color: inherit; }
+.recv-quick .m { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+@media (max-width: 520px) { .recv-quick { flex-direction: column; align-items: stretch; gap: 6px; } .recv-quick .btn { width: 100%; height: 44px; } }
+/* natural next checks on the AI pages (only when the shell's tool metas are there) */
+.rel { font-size: 13px; line-height: 22px; color: var(--muted); }
+.rel a.xl { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); text-decoration: none; font-size: 12.5px; }
+.rel a.xl:hover { text-decoration: underline; }
+.rel a.xl svg { width: .95em; height: .95em; flex: none; }
 .flag { width: 20px; height: 15px; border-radius: 3px; box-shadow: 0 0 0 1px var(--line); object-fit: cover; flex: none; }
 
 /* a service page's lead panel: its verdict, big, and what it rests on; it keeps its height while running */
@@ -185,7 +195,7 @@ body.dlg-open { overflow: hidden; }
    the totals, the progress and the list, nothing else */
 [data-ms-embed] { scrollbar-gutter: auto; }
 [data-ms-embed] .top, [data-ms-embed] .foot, [data-ms-embed] .hero-h, [data-ms-embed] .focus, [data-ms-embed] .notes,
-[data-ms-embed] .acts, [data-ms-embed] .vline, [data-ms-embed] .scrim { display: none !important; }
+[data-ms-embed] .rel, [data-ms-embed] .recv-quick, [data-ms-embed] .acts, [data-ms-embed] .vline, [data-ms-embed] .scrim { display: none !important; }
 [data-ms-embed] .app { padding-block: 0; gap: 0; }
 [data-ms-embed] main { gap: 8px; }
 [data-ms-embed] .hero { padding-top: 12px; gap: 10px; }

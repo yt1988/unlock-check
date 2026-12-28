@@ -185,6 +185,8 @@ export default {
   tz_bad_s: "Browser-Zeitzone der teilenden Person: {a}. Land laut den Diensten: {b}. KI-Dienste können das als Zeichen für einen Proxy werten.",
   egress_link: "IP ansehen, die jede Seite sieht",
   ck_link: "Kompletten Check starten",             // to the connection checkup (check.1ms.dog), beside the totals
+  ipq_link: "IP-Qualität prüfen",
+  ai_rel: "KI-Dienste urteilen nach IP-Standort und Risiko. Um diese Route genauer zu prüfen: {egress}, {ipqs} oder {check}.",
   progress: "{d} / {n} Dienste",
   done: "{n} Dienste geprüft",
   rerun: "Erneut prüfen",
@@ -195,6 +197,8 @@ export default {
   share: "Teilen",
   share_text: "{v} · Streaming- & KI-Check",
   test_mine: "Meins prüfen",
+  recv_ai: "Nur KI-Dienste testen (schnell)",
+  recv_ai_hint: "Nicht auf alle {n} Dienste warten: Die KI-Seite startet den Test beim Öffnen.",
   share_bad: "Dieses Ergebnis lässt sich nicht lesen. Der Link ist vielleicht unvollständig",     // a result link that can't be read
   // embedded in the connection checkup: the first dozen services all failed to open
   err_blocked: "Keine Prüfung konnte starten. Vielleicht blockiert ein Werbeblocker (uBlock, AdGuard …) sie; pausiere ihn und versuch es erneut",

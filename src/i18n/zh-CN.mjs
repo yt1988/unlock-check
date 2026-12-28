@@ -197,6 +197,8 @@ export default {
   tz_bad_s: "分享者的浏览器时区是{a}，但服务认为分享者在{b}。AI 服务可能因此判断其在用代理。",
   egress_link: "看每个网站看到的 IP",
   ck_link: "做一次完整体检",             // to the connection checkup (check.1ms.dog), beside the totals
+  ipq_link: "查 IP 质量",
+  ai_rel: "AI 服务会按 IP 属地和风控判断。想进一步确认线路：{egress}、{ipqs}，或{check}。",
   progress: "{d} / {n} 个服务",
   done: "已测完 {n} 个服务",
   rerun: "重新检测",
@@ -207,6 +209,8 @@ export default {
   share: "分享",
   share_text: "{v} · 流媒体/AI 解锁检测",
   test_mine: "测我的",
+  recv_ai: "只测 AI 服务（快）",
+  recv_ai_hint: "不用等完整 {n} 项，AI 分类页打开就开始测。",
   share_bad: "无法读取这条结果，链接可能不完整",     // a result link that can't be read
   // embedded in the connection checkup: the first dozen services all failed to open
   err_blocked: "所有检测请求都没发出去，可能被广告拦截插件（uBlock、AdGuard 等）挡住了，先关掉它再测",
