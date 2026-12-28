@@ -78,19 +78,22 @@ additions go at the end of each section.
   use the documented limit directly, any other engine still calibrates (and remembers the value). The 20-redirect
   calibration probe cost ~4.3 s on a 150 ms-latency connection and sat in front of every hop test. Hop and Netflix
   root probes now start as soon as reachability says the site opens, instead of waiting for the country majority;
-  when the k=0 probe fails, addedHops runs the remaining k probes together (same minimum k). The measurement is
-  unchanged: same probes, same verdicts, same 10 s per-service limit. Throttled (150 ms latency, 1.6/0.75 Mbps)
-  Chromium: `/zh-cn/disney-plus/` 8.9 s → 5.9 s from navigation, `/zh-cn/netflix/` 9.4 s → 7.2 s, `/zh-cn/gemini/`
-  5.4 s → 2.8 s.
+  when the k=0 probe fails, addedHops runs the remaining k probes together (same minimum k); Netflix's first country
+  batch runs while the US root probe is in flight and is aborted if the root loads. The measurement is unchanged:
+  same probes, same verdicts, same 10 s per-service limit. Throttled (150 ms latency, 1.6/0.75 Mbps) Chromium:
+  `/zh-cn/disney-plus/` 8.9 s → 5.5 s from navigation, `/zh-cn/gemini/` 5.4 s → 2.8 s, `/zh-cn/netflix/` (US root)
+  9.4 s → 5.3 s locally.
 - A page whose only check is a late one (`early` empty, e.g. `/gemini/`, `/meta-ai/`, `/netflix/`) no longer waits
   out the 4-second country window: `need` 0 now calls `ready()` at once. (2026-12-28)
 
 ## Waiting and result timing
 
 - **The result line can appear before the last blocked long-tail service times out, but only when it is final.**
-  On the main page the headline depends only on the five services in `verdict()`; once `earlyAll` is in (so the
-  country guess is final) and those five have verdicts, `renderSum` shows it while totals/notes/share still wait
-  for `S.done`. It is never shown before `earlyAll` and there is no provisional headline. (2026-12-28)
+  On the main page the headline depends only on the five services in `verdict()`; once the first guess is applied and
+  those five have verdicts, `renderSum` shows it while totals/notes/share still wait for `S.done`, provided either
+  all early answers are in or the current country leader is so far ahead that even every pending early answer voting
+  together cannot overtake it. It is never shown before the first guess and there is no provisional headline.
+  (2026-12-28)
 - **DNS and Wikipedia notes don't hold the result.** `dnsP` is no longer awaited before `S.done`; when it resolves
   it re-renders the notes. The result line, totals and share button no longer wait up to 6 seconds for a note.
   (2026-12-28)

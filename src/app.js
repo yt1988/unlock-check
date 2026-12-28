@@ -80,11 +80,13 @@
   }
   // whether a URL loads at all (an opaque answer: any HTTP status counts). Fails on no connection, too many redirects,
   // or a resource policy that refuses other sites. The body is not downloaded.
-  async function loads(url) {
+  async function loads(url, outer) {
     const c = new AbortController(), tm = setTimeout(() => c.abort(), TIMEOUT);
+    const stop = () => c.abort();
+    if (outer) { if (outer.aborted) return false; outer.addEventListener("abort", stop); }
     try { await fetch(url, { mode: "no-cors", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: c.signal }); return true; }
     catch (e) { return false; }
-    finally { clearTimeout(tm); c.abort(); }
+    finally { clearTimeout(tm); c.abort(); if (outer) outer.removeEventListener("abort", stop); }
   }
 
   // Mango TV's request token, as its own player makes it (yt-dlp, MGTVIE): the reversed URL-safe Base64 of a device
@@ -166,13 +168,19 @@
   // order the others see first once that is known.
   async function netflixCountry(prefer, rootP) {
     const max = await maxHops(); if (!max) return { hops: null };
-    if (await (rootP || loads(hop(max, "https://www.netflix.com/")))) return { cc: "US", hops: 0 };
     const deny = SV.netflix.deny.split(" ");
     const list = [...new Set([...prefer, ...NETFLIX_TRY])].filter(cc => cc !== "US" && !deny.includes(cc));
-    for (let i = 0; i < list.length; i += 6) {
-      const batch = list.slice(i, i + 6), ok = await Promise.all(batch.map(cc => loads(hop(max - 1, `https://www.netflix.com/${cc.toLowerCase()}/`))));
-      const at = ok.indexOf(true);
-      if (at >= 0) return { cc: batch[at], hops: 0 };
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null, outer = ctrl && ctrl.signal;
+    // start the first country batch while the US root probe is still in flight; abort it if the root loads
+    const first = list.slice(0, 6);
+    const firstP = first.length ? Promise.all(first.map(cc => loads(hop(max - 1, `https://www.netflix.com/${cc.toLowerCase()}/`), outer))).then(ok => ok.indexOf(true)) : Promise.resolve(-1);
+    if (await (rootP || loads(hop(max, "https://www.netflix.com/")))) { try { ctrl && ctrl.abort(); } catch (e) {} return { cc: "US", hops: 0 }; }
+    const at = await firstP;
+    if (at >= 0) return { cc: first[at], hops: 0 };
+    for (let i = 6; i < list.length; i += 6) {
+      const batch = list.slice(i, i + 6), ok = await Promise.all(batch.map(cc => loads(hop(max - 1, `https://www.netflix.com/${cc.toLowerCase()}/`), outer)));
+      const k = ok.indexOf(true);
+      if (k >= 0) return { cc: batch[k], hops: 0 };
     }
     return { hops: 1 };
   }
@@ -260,7 +268,8 @@
 
   /* ---------- state and rendering ---------- */
   // shared: a result from a link being shown (no addresses; nothing is tested until the visitor asks)
-  const S = { r: {}, v: {}, done: false, gen: 0, shared: null, broken: false, guess: null, cnOk: false, me: null, w: null, dns: null, prev: null, wiki: null, head: false };
+  const S = { r: {}, v: {}, done: false, gen: 0, shared: null, broken: false, guess: null, cnOk: false, me: null, w: null, dns: null, prev: null, wiki: null, head: false, fixed: false };
+  let earlyState = null;                                       // early service ids/pending for the safe early headline
   const masked = () => store.get(K.mask) === "1";
   const ipTxt = ip => masked() ? maskIp(ip) : ip;
   const IPQS = (document.querySelector('meta[name="ipqs"]') || {}).content || "";
@@ -328,14 +337,26 @@
       if (el) el.textContent = S.gen && !S.done ? `${d} / ${ids.length}` : S.done ? `${ids.filter(id => (S.v[id] || {}).v === "ok").length} / ${ids.length}` : "";
     }
   }
+  // The country guess is final once every early service is in, or earlier when even all remaining early services
+  // voting together cannot overtake the current leader. Headline's five services don't depend on cnOk.
+  const guessStable = () => {
+    if (!earlyState) return false;
+    const pending = earlyState.pending.size;
+    if (!pending) return true;
+    const n = new Map();
+    for (const id of earlyState.ids) { const v = S.v[id]; if (!v || !v.cc || v.how === "guess") continue; n.set(v.cc, (n.get(v.cc) || 0) + 1); }
+    if (!n.size) return false;
+    const c = [...n.values()].sort((a, b) => b - a);
+    return c[0] > (c[1] || 0) + pending;
+  };
   function renderSum() {
     const n = tally(Object.values(S.v));
     for (const k of ["ok", "no", "reach", "fail"]) $(`#sum .t-${k} b`).textContent = S.gen || S.shared ? n[k] : "–";
     // the result in one line, with the share button beside it. On the main page the headline only depends on the
-    // five services in verdict(): once the readable answers are final and those five are in, it can't change even
-    // while a blocked long-tail service waits out its time limit.
+    // five services in verdict(): once the first guess is applied, the guess is final (or provably cannot change)
+    // and those five are in, it can't change even while a blocked long-tail service waits out its time limit.
     const has = S.done && Object.keys(S.v).length > 0;
-    const head = has || (S.head && !D.scope && !ONE && ["chatgpt", "claude", "gemini", "netflix", "disney"].every(id => S.v[id]));
+    const head = has || (S.fixed && (S.head || guessStable()) && !D.scope && !ONE && ["chatgpt", "claude", "gemini", "netflix", "disney"].every(id => S.v[id]));
     $("#vh").textContent = has ? (ONE ? "" : headline()) : head ? headline() : S.gen && !ONE ? t("v_wait") : !S.gen && !S.shared && !S.broken && AUTO ? t("idle", { n: SERVICES.length }) : "";   // one service: its panel says it
     $("#vline").classList.toggle("wait", !head);
   }
@@ -480,7 +501,8 @@
   async function run() {
     leaveShared();
     const gen = ++S.gen, N = SERVICES.length;
-    Object.assign(S, { r: {}, v: {}, done: false, guess: null, cnOk: false, dns: null, wiki: null, head: false });
+    Object.assign(S, { r: {}, v: {}, done: false, guess: null, cnOk: false, dns: null, wiki: null, head: false, fixed: false });
+    earlyState = null;
     const dnsP = Promise.all([dnsAsk().then(d => { if (gen === S.gen) S.dns = d; }), ONE ? null : wikiAsk().then(w => { if (gen === S.gen) S.wiki = w; })]);
     meP = null;
     $("#run").disabled = true; $("#run").classList.add("busy"); $("#run span").textContent = t("running"); $("#share").disabled = true;
@@ -506,6 +528,7 @@
     const settle = (s, r) => {
       if (gen !== S.gen || !left.has(s.id)) return;            // a service settles once: a late answer can't replace its timeout
       left.delete(s.id);
+      if (earlyState) earlyState.pending.delete(s.id);
       if (s.only === "CN" && LATE(s) && S.cnOk) r.cn = true;   // judged by Mango TV's or Tencent Video's route (whyOf)
       S.r[s.id] = r; S.v[s.id] = judge(s, r, guessFor(s));
       // a check the server found broken: the published list for the country the others see, marked as a guess
@@ -521,6 +544,7 @@
     me();                                                       // who this connection is, as the shell sees it
     maxHops();                                                  // measure (or reuse the pre-warmed) redirect limit
     const early = SERVICES.filter(s => !LATE(s)), late = SERVICES.filter(LATE);
+    earlyState = { ids: early.map(s => s.id), pending: new Set(early.map(s => s.id)) };
     // The services that can be read start first, in SERVICES order (AI first, then streaming, social, regional TV), so
     // they get the browser's first connections before the long tail of reachability guesses. The rest are judged by
     // the country most of them see, taken once most have answered (or after 4 seconds), not after the slowest.
@@ -559,6 +583,7 @@
     await enough; await watched;
     if (gen !== S.gen) return;
     await fixGuess();
+    S.fixed = true; renderSum();                                // the first country guess is in; maybe the headline is final already
     // the order Netflix's countries are tried in: the ones the others see first
     const prefer = [...new Set([...early.map(s => S.v[s.id]).filter(v => v && v.cc && v.how !== "guess").map(v => v.cc), who.country].filter(Boolean))];
     await Promise.all([...late.map(async s => {
